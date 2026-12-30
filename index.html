@@ -1,0 +1,70 @@
+<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Validade · Mercado Líder</title><style>
+*{box-sizing:border-box}body{margin:0;font-family:Segoe UI,Arial,sans-serif;background:#f4f5f2;color:#1d1d1f}main{max-width:1000px;margin:auto;padding:14px}h1{margin:4px 0;font-size:24px}
+.av{color:#555;font-size:13px;margin-bottom:10px}.tabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}button{border:1px solid #bbb;background:#fff;border-radius:8px;padding:8px 12px;font-size:14px;cursor:pointer}
+.tabs button{flex:1;min-width:130px}.tabs b{display:block;font-size:22px}.tabs .on{background:#1b6b3a;color:#fff;border-color:#1b6b3a}input,select{padding:8px;border:1px solid #bbb;border-radius:8px;font-size:14px}
+.bar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px}.it{background:#fff;border-radius:10px;padding:10px 12px;margin-bottom:6px;display:flex;gap:10px;align-items:center;border-left:7px solid #2e7d46}
+.it.x{border-color:#b3261e}.it.s{border-color:#e07b00}.it.q{border-color:#e3b400}.it div{flex:1}.it small{display:block;color:#555}.ph{flex:0 0 72px!important;height:72px;border:1px dashed #bbb;border-radius:8px;display:flex;align-items:center;justify-content:center;overflow:hidden;cursor:pointer;font-size:11px;color:#666;text-align:center;background:#fff}.ph img{max-width:100%;max-height:100%}.dt{text-align:right;flex:0 0 120px!important;font-weight:700}
+details{background:#fff;border-radius:10px;padding:10px;margin-bottom:10px}details input{margin:4px 4px 0 0}</style>
+<style>@media(max-width:600px){.it{flex-wrap:wrap}.it button{flex:1}.tabs button{min-width:100px}}[hidden]{display:none!important}#login{max-width:340px;margin:12vh auto;padding:16px;display:flex;flex-direction:column;gap:10px}#login input,#login button{font-size:18px;padding:12px}</style>
+<form id="login" hidden><h1>Validade · Mercado Líder</h1><input id="usr" placeholder="Usuário" autocapitalize="none" autocomplete="username" required><input id="pwd" type="password" placeholder="Senha" autocomplete="current-password" required><button style="background:#1b6b3a;color:#fff">Entrar</button><div id="lmsg" style="color:#b3261e"></div></form>
+<main hidden><div style="float:right"><small id="quem"></small> <button id="sair">Sair</button></div><h1>Controle de Validade · Mercado Líder</h1>
+<div class="av">Os lotes vêm das notas de compra: mostram o que foi <b>comprado</b> com essa validade, não o que ainda está na loja. Confira na prateleira. Fotos: Open Food Facts (CC BY-SA), precisam de internet. Clique no quadro para usar uma foto sua.</div>
+<button id="scan" style="width:100%;background:#1b6b3a;color:#fff;font-size:18px;font-weight:700;padding:14px;margin-bottom:10px">📷 Escanear código</button>
+<div id="cam" style="position:fixed;inset:0;background:#000d;z-index:9;display:none;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:14px;color:#fff;text-align:center"><div id="cmsg"></div><video id="vid" muted playsinline style="width:100%;max-width:520px;max-height:60vh;background:#000;border-radius:10px"></video><label style="background:#fff;color:#000;border-radius:8px;padding:10px 14px;cursor:pointer">Ler por foto<input type="file" id="shot" accept="image/*" capture="environment" hidden></label><button id="cancel">Fechar</button></div>
+<div class="tabs" id="tabs"></div>
+<details><summary><b>+ Cadastrar produto</b></summary><input id="np" placeholder="Produto ou código de barras" size="34"><input id="nv" type="date"><input id="nq" placeholder="Quantidade" size="10"><input id="nl" placeholder="Local" size="14"><button id="add">Salvar</button></details>
+<div class="bar"><input id="s" placeholder="Buscar produto, fornecedor ou lote" size="38"><button id="csv">Baixar lista (Excel)</button><label id="adm" hidden>Carregar base de produtos: <input type="file" id="imp" accept=".json"></label></div>
+<div id="list"></div></main>
+<script src="https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js"></script><script src="https://cdn.jsdelivr.net/npm/firebase@13.5.1/firebase-app-compat.js"></script><script src="https://cdn.jsdelivr.net/npm/firebase@13.5.1/firebase-auth-compat.js"></script><script src="https://cdn.jsdelivr.net/npm/firebase@13.5.1/firebase-firestore-compat.js"></script>
+<script>
+let BASE=[],IMG={};const K="validadeML";let st={ok:{},novos:[],fotos:{}};
+const $=i=>document.getElementById(i);let tab="venc";
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const chave=i=>i.e||i.p;
+function foto(i){const c=IMG[i.e],u=(st.fotos||{})[chave(i)]||(c?"https://images.openfoodfacts.org/images/products/"+i.e.replace(/^(...)(...)(...)(.*)$/,"$1/$2/$3/$4")+"/front_"+({p:"pt",e:"en",f:"fr"}[c[0]])+"."+c.slice(1)+".200.jpg":"");
+return `<label class="ph" title="Clique para tirar ou trocar a foto">${u?`<img src="${esc(u)}" alt="" loading="lazy" onerror="this.replaceWith('+ foto')">`:"+ foto"}<input type="file" accept="image/*" data-f="${esc(chave(i))}" hidden></label>`}
+document.addEventListener("change",async e=>{const k=e.target.dataset&&e.target.dataset.f;if(k===undefined||!e.target.files[0])return;try{const b=await createImageBitmap(e.target.files[0]),r=Math.min(1,200/Math.max(b.width,b.height)),c=document.createElement("canvas");c.width=b.width*r;c.height=b.height*r;c.getContext("2d").drawImage(b,0,0,c.width,c.height);await grava(db.collection("fotos").doc(encodeURIComponent(k)).set({k,v:c.toDataURL("image/jpeg",.8)}))}catch(x){alert("Não consegui abrir essa imagem.")}});
+function dias(v){const h=new Date();return Math.round((new Date(v+"T00:00")-new Date(h.getFullYear(),h.getMonth(),h.getDate()))/864e5)}
+const F={venc:n=>n<0,d7:n=>n>=0&&n<=7,d15:n=>n>7&&n<=15,d30:n=>n>15&&n<=30,depois:n=>n>30,feito:()=>true};
+const NOMES={venc:"Vencidos",d7:"Até 7 dias",d15:"8 a 15 dias",d30:"16 a 30 dias",depois:"Depois",feito:"Já conferidos"};
+const all=()=>st.novos.concat(BASE);
+const em=(t)=>all().filter(i=>t==="feito"?st.ok[i.id]:!st.ok[i.id]&&F[t](dias(i.v))).sort((a,b)=>a.v.localeCompare(b.v)||a.p.localeCompare(b.p));
+const br=v=>v.split("-").reverse().join("/");
+function draw(){$("tabs").innerHTML=Object.keys(F).map(t=>`<button data-t="${t}" class="${t===tab?"on":""}"><b>${em(t).length}</b>${NOMES[t]}</button>`).join("");
+const q=$("s").value.toLowerCase();
+$("list").innerHTML=em(tab).filter(i=>(i.p+i.f+i.l+(i.e||"")).toLowerCase().includes(q)).map(i=>{const n=dias(i.v),c=n<0?"x":n<=7?"s":n<=30?"q":"",o=st.ok[i.id];
+return `<div class="it ${c}">${foto(i)}<div><b>${esc(i.p)}</b><small>${esc(i.f)}${i.l?" · lote "+esc(i.l):""}${i.e?" · cód. "+esc(i.e):""} · ${esc(i.q||"")}${o?" · "+esc(o.r)+" em "+esc(o.d)+" por "+esc(o.u||""):""}</small></div><div class="dt">${br(i.v)}<small>${n<0?"venceu há "+-n+" d":n===0?"vence hoje":"faltam "+n+" d"}</small></div>${o?`<button data-u="${i.id}">Desfazer</button>`:`<button data-a="${i.id}">Tem na loja</button><button data-r="${i.id}">Não tem mais</button>`}</div>`}).join("")||"<p>Nada aqui.</p>"}
+document.addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;const D=b.dataset,h=new Date().toLocaleDateString("pt-BR");
+const ok=id=>db.collection("ok").doc(id);
+if(D.t){tab=D.t;draw()}else if(D.r)grava(ok(D.r).set({r:"Não tem mais",d:h,u:eu}));else if(D.a){const n=prompt("Quantas unidades tem na loja?");if(n)grava(ok(D.a).set({r:"Na loja: "+n,d:h,u:eu}))}else if(D.u)grava(ok(D.u).delete())});
+$("add").onclick=()=>{const p=$("np").value.trim(),v=$("nv").value;if(!p||!v){alert("Preencha o produto e a validade.");return}const id="n"+Date.now()+Math.random().toString(36).slice(2,6);grava(db.collection("novos").doc(id).set({id,p,v,e:/^\d{8,14}$/.test(p)?p:"",q:$("nq").value,l:"",f:"Cadastro por "+eu+($("nl").value?" · "+$("nl").value:"")}));$("np").value=$("nq").value=""};
+function baixar(n,t,m){const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([t],{type:m}));a.download=n;a.click()}
+$("csv").onclick=()=>{const c=s=>'"'+String(s).replace(/"/g,'""').replace(/^([=+@-])/,"'$1")+'"';baixar("validade-"+tab+".csv","\ufeff"+[["Produto","Fornecedor","Lote","Validade","Quantidade","Conferência"]].concat(em(tab).map(i=>[i.p,i.f,i.l,br(i.v),i.q,(st.ok[i.id]||{}).r||""])).map(r=>r.map(c).join(";")).join("\r\n"),"text/csv")};
+$("s").oninput=draw;let leitor=null;
+function fechar(){if(leitor){leitor.reset();leitor=null}$("cam").style.display="none"}
+function ean(c){if(/^\d{14}$/.test(c)){const b=c.slice(1,13);c=b+(10-[...b].reduce((t,x,i)=>t+x*(i%2?3:1),0)%10)%10}return c}
+function achou(c){c=ean(c);fechar();$("s").value=c;const l=all().filter(i=>i.e===c);
+if(l.length){tab=["venc","d7","d15","d30","depois"].find(t=>em(t).some(i=>i.e===c))||"feito";draw()}
+else{draw();document.querySelector("details").open=true;$("np").value=c;$("nv").focus();alert("Código "+c+" não está na lista. Preencha a validade e clique em Salvar.")}}
+$("scan").onclick=async()=>{$("cam").style.display="flex";$("cmsg").textContent="Aponte a câmera para o código de barras";
+try{leitor=new ZXing.BrowserMultiFormatReader();await leitor.decodeFromConstraints({video:{facingMode:"environment",width:{ideal:1280}}},$("vid"),r=>{if(r)achou(r.getText())})}
+catch(e){$("cmsg").textContent="Não consegui abrir a câmera (permissão negada, sem câmera ou bloqueada aqui). Use Ler por foto, ou um leitor USB no campo Buscar."}};
+$("cancel").onclick=fechar;
+$("shot").onchange=async e=>{const f=e.target.files[0];if(!f)return;const u=URL.createObjectURL(f);if(leitor)leitor.reset();
+try{const r=await new ZXing.BrowserMultiFormatReader().decodeFromImageUrl(u);achou(r.getText())}catch(x){$("cmsg").textContent="Não li o código nessa foto. Tente de novo, mais perto e sem reflexo."}
+URL.revokeObjectURL(u);e.target.value=""};
+firebase.initializeApp({apiKey:"AIzaSyBmPurxAtF_lP-Foip0Vb6ivLjXRoRc_Xo",authDomain:"validade-mercado-lider.firebaseapp.com",projectId:"validade-mercado-lider",appId:"1:20448775927:web:897dd9b87db8e683e68df2"});
+const auth=firebase.auth(),db=firebase.firestore(),DOM="@login.mercadolidersp.com.br";let eu="",subs=[],primeira=true;
+const grava=p=>p.catch(e=>alert("Não salvou: "+(e.code||e.message)));
+const erro=e=>alert("Não consegui ler os dados: "+(e.code||e.message));
+$("login").onsubmit=async e=>{e.preventDefault();$("lmsg").textContent="";try{await auth.signInWithEmailAndPassword($("usr").value.trim().toLowerCase()+DOM,$("pwd").value);$("pwd").value=""}catch(x){$("lmsg").textContent=x.code==="auth/network-request-failed"?"Sem internet.":"Usuário ou senha incorretos."}};
+$("sair").onclick=()=>auth.signOut();
+auth.onAuthStateChanged(u=>{subs.forEach(f=>f());subs=[];fechar();$("login").hidden=!!u;document.querySelector("main").hidden=!u;
+if(!u){BASE=[];IMG={};st={ok:{},novos:[],fotos:{}};$("list").innerHTML="";return}
+eu=u.email.split("@")[0];$("quem").textContent=eu;$("adm").hidden=eu!=="admin";primeira=true;
+const todos=(c,f)=>subs.push(db.collection(c).onSnapshot(q=>{f(q.docs.map(d=>[d.id,d.data()]));draw()},erro));
+subs.push(db.collection("base").doc("lotes").onSnapshot(d=>{const x=d.data();BASE=x?JSON.parse(x.base):[];IMG=x?JSON.parse(x.img):{};
+if(primeira&&x){primeira=false;tab=["d7","d15","d30"].find(t=>em(t).length)||"venc"}draw()},erro));
+todos("ok",l=>st.ok=Object.fromEntries(l));todos("novos",l=>st.novos=l.map(x=>x[1]));todos("fotos",l=>st.fotos=Object.fromEntries(l.map(x=>[x[1].k,x[1].v])))});
+$("imp").onchange=async e=>{try{const j=JSON.parse(await e.target.files[0].text());if(!Array.isArray(j.base))throw 0;await grava(db.collection("base").doc("lotes").set({base:JSON.stringify(j.base),img:JSON.stringify(j.img),em:new Date().toISOString(),por:eu}));alert(j.base.length+" lotes carregados.")}catch(x){alert("Arquivo inválido.")}e.target.value=""};
+</script></html>
