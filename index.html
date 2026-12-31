@@ -12,12 +12,12 @@ details{background:#fff;border-radius:10px;padding:10px;margin-bottom:10px}detai
 <button id="scan" style="width:100%;background:#1b6b3a;color:#fff;font-size:18px;font-weight:700;padding:14px;margin-bottom:10px">📷 Escanear código</button>
 <div id="cam" style="position:fixed;inset:0;background:#000d;z-index:9;display:none;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:14px;color:#fff;text-align:center"><div id="cmsg"></div><video id="vid" muted playsinline style="width:100%;max-width:520px;max-height:60vh;background:#000;border-radius:10px"></video><label style="background:#fff;color:#000;border-radius:8px;padding:10px 14px;cursor:pointer">Ler por foto<input type="file" id="shot" accept="image/*" capture="environment" hidden></label><button id="cancel">Fechar</button></div>
 <div class="tabs" id="tabs"></div>
-<details><summary><b>+ Cadastrar produto</b></summary><input id="np" placeholder="Produto ou código de barras" size="34"><input id="nv" type="date"><input id="nq" placeholder="Quantidade" size="10"><input id="nl" placeholder="Local" size="14"><button id="add">Salvar</button></details>
+<details><summary><b>+ Cadastrar produto</b></summary><input id="np" placeholder="Nome do produto ou código" size="34"><input id="nv" type="date"><input id="nq" placeholder="Quantidade" size="10"><input id="nl" placeholder="Local" size="14"><button id="add">Salvar</button><div id="ci" style="margin-top:6px;color:#1b6b3a;font-weight:700"></div></details>
 <div class="bar"><input id="s" placeholder="Buscar produto, fornecedor ou lote" size="38"><button id="csv">Baixar lista (Excel)</button><label id="adm" hidden>Carregar base de produtos: <input type="file" id="imp" accept=".json"></label></div>
 <div id="list"></div></main>
 <script src="https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js"></script><script src="https://cdn.jsdelivr.net/npm/firebase@13.5.1/firebase-app-compat.js"></script><script src="https://cdn.jsdelivr.net/npm/firebase@13.5.1/firebase-auth-compat.js"></script><script src="https://cdn.jsdelivr.net/npm/firebase@13.5.1/firebase-firestore-compat.js"></script>
 <script>
-let BASE=[],IMG={};const K="validadeML";let st={ok:{},novos:[],fotos:{}};
+let BASE=[],IMG={},CADS=[],cod="",sess=0,stream=null;const K="validadeML";let st={ok:{},novos:[],fotos:{}};
 const $=i=>document.getElementById(i);let tab="venc";
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const chave=i=>i.e||i.p;
@@ -37,20 +37,39 @@ return `<div class="it ${c}">${foto(i)}<div><b>${esc(i.p)}</b><small>${esc(i.f)}
 document.addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;const D=b.dataset,h=new Date().toLocaleDateString("pt-BR");
 const ok=id=>db.collection("ok").doc(id);
 if(D.t){tab=D.t;draw()}else if(D.r)grava(ok(D.r).set({r:"Não tem mais",d:h,u:eu}));else if(D.a){const n=prompt("Quantas unidades tem na loja?");if(n)grava(ok(D.a).set({r:"Na loja: "+n,d:h,u:eu}))}else if(D.u)grava(ok(D.u).delete())});
-$("add").onclick=()=>{const p=$("np").value.trim(),v=$("nv").value;if(!p||!v){alert("Preencha o produto e a validade.");return}const id="n"+Date.now()+Math.random().toString(36).slice(2,6);grava(db.collection("novos").doc(id).set({id,p,v,e:/^\d{8,14}$/.test(p)?p:"",q:$("nq").value,l:"",f:"Cadastro por "+eu+($("nl").value?" · "+$("nl").value:"")}));$("np").value=$("nq").value=""};
+$("add").onclick=()=>{const p=$("np").value.trim(),v=$("nv").value;if(!p||!v){alert("Preencha o produto e a validade.");return}const id="n"+Date.now()+Math.random().toString(36).slice(2,6),e=cod||(/^\d{8,14}$/.test(p)?p:"");cod="";$("ci").textContent="";grava(db.collection("novos").doc(id).set({id,p,v,e,q:$("nq").value,l:"",f:"Cadastro por "+eu+($("nl").value?" · "+$("nl").value:"")}));$("np").value=$("nq").value=""};
 function baixar(n,t,m){const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([t],{type:m}));a.download=n;a.click()}
 $("csv").onclick=()=>{const c=s=>'"'+String(s).replace(/"/g,'""').replace(/^([=+@-])/,"'$1")+'"';baixar("validade-"+tab+".csv","\ufeff"+[["Produto","Fornecedor","Lote","Validade","Quantidade","Conferência"]].concat(em(tab).map(i=>[i.p,i.f,i.l,br(i.v),i.q,(st.ok[i.id]||{}).r||""])).map(r=>r.map(c).join(";")).join("\r\n"),"text/csv")};
-$("s").oninput=draw;let leitor=null;
-function fechar(){if(leitor){leitor.reset();leitor=null}$("cam").style.display="none"}
+$("s").oninput=draw;
+function fechar(){sess++;if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}$("vid").srcObject=null;$("cam").style.display="none"}
 function ean(c){if(/^\d{14}$/.test(c)){const b=c.slice(1,13);c=b+(10-[...b].reduce((t,x,i)=>t+x*(i%2?3:1),0)%10)%10}return c}
-function achou(c){c=ean(c);fechar();$("s").value=c;const l=all().filter(i=>i.e===c);
-if(l.length){tab=["venc","d7","d15","d30","depois"].find(t=>em(t).some(i=>i.e===c))||"feito";draw()}
-else{draw();document.querySelector("details").open=true;$("np").value=c;$("nv").focus();alert("Código "+c+" não está na lista. Preencha a validade e clique em Salvar.")}}
-$("scan").onclick=async()=>{$("cam").style.display="flex";$("cmsg").textContent="Aponte a câmera para o código de barras";
-try{leitor=new ZXing.BrowserMultiFormatReader();await leitor.decodeFromConstraints({video:{facingMode:"environment",width:{ideal:1280}}},$("vid"),r=>{if(r)achou(r.getText())})}
-catch(e){$("cmsg").textContent="Não consegui abrir a câmera (permissão negada, sem câmera ou bloqueada aqui). Use Ler por foto, ou um leitor USB no campo Buscar."}};
+const sz=c=>String(c).replace(/^0+/,"");
+function nome(c){const k=sz(c),i=all().find(i=>i.e&&sz(i.e)===k&&!/^\d+$/.test(i.p));if(i)return i.p;for(const m of CADS){if(!m)continue;const n=m[c]||m[k]||m["0"+c];if(n)return n}return ""}
+function achou(c){c=ean(c);fechar();const k=sz(c),l=all().filter(i=>i.e&&sz(i.e)===k);
+ if(l.length){const e=l[0].e;$("s").value=e;tab=["venc","d7","d15","d30","depois"].find(t=>em(t).some(i=>i.e===e))||"feito";draw();return}
+ $("s").value=c;draw();cod=c;const n=nome(c);document.querySelector("details").open=true;$("np").value=n;$("nv").value="";
+ const msg=t=>$("ci").textContent="Código "+c+" · "+t;
+ if(n){msg("produto encontrado. Informe a validade e salve.");$("nv").focus();return}
+ msg("procurando o nome…");$("np").focus();
+ fetch("https://world.openfoodfacts.org/api/v2/product/"+encodeURIComponent(c)+".json?fields=product_name_pt,product_name,brands,quantity").then(r=>r.json()).then(j=>{if(cod!==c)return;const p=j.product||{},t=[p.product_name_pt||p.product_name,(p.brands||"").split(",")[0],p.quantity].filter(Boolean).join(" ").toUpperCase();
+  if(t&&!$("np").value){$("np").value=t;msg("nome sugerido pelo Open Food Facts, confira e informe a validade.");$("nv").focus()}else if(!$("np").value)msg("não cadastrado. Digite o nome e a validade.")}).catch(()=>{if(cod===c)msg("digite o nome e a validade.")})}
+function valido(c){if(!/^\d+$/.test(c))return false;if(c.length===8)return true;if(c.length<12||c.length>14)return false;const d=[...c].reverse().map(Number);return d.reduce((t,x,i)=>t+x*(i%2?3:1),0)%10===0}
+const TIPOS=["EAN_13","EAN_8","UPC_A","UPC_E","ITF"];
+function zx(){const r=new ZXing.MultiFormatReader();r.setHints(new Map([[ZXing.DecodeHintType.POSSIBLE_FORMATS,TIPOS.map(t=>ZXing.BarcodeFormat[t])],[ZXing.DecodeHintType.TRY_HARDER,true]]));
+ return cv=>{try{return r.decodeWithState(new ZXing.BinaryBitmap(new ZXing.HybridBinarizer(new ZXing.HTMLCanvasElementLuminanceSource(cv)))).getText()}catch(e){return null}}}
+async function ler(meu){const v=$("vid"),cv=document.createElement("canvas"),x=cv.getContext("2d",{willReadFrequently:true}),z=zx();let det=null,n=0;
+ try{det=new BarcodeDetector({formats:TIPOS.map(t=>t.toLowerCase())})}catch(e){}
+ while(sess===meu){if(v.videoWidth){const w=v.videoWidth*.85|0,h=v.videoHeight*(n++%4===3?.9:.4)|0;cv.width=w;cv.height=h;x.drawImage(v,(v.videoWidth-w)/2,(v.videoHeight-h)/2,w,h,0,0,w,h);
+   let c=null;if(det)try{c=((await det.detect(cv))[0]||{}).rawValue}catch(e){det=null}if(!c)c=z(cv);
+   if(c&&valido(c)&&sess===meu){if(navigator.vibrate)navigator.vibrate(60);achou(c);return}}
+  await new Promise(r=>setTimeout(r,50))}}
+$("scan").onclick=async()=>{fechar();const meu=sess;$("cam").style.display="flex";$("cmsg").textContent="Centralize o código de barras na imagem";
+ try{const s=await navigator.mediaDevices.getUserMedia({video:{facingMode:"environment",width:{ideal:1280},height:{ideal:720}}});
+  if(sess!==meu){s.getTracks().forEach(t=>t.stop());return}stream=s;s.getVideoTracks()[0].applyConstraints({advanced:[{focusMode:"continuous"}]}).catch(()=>{});
+  $("vid").srcObject=s;await $("vid").play();ler(meu)}
+ catch(e){$("cmsg").textContent="Não consegui abrir a câmera (permissão negada, sem câmera ou bloqueada aqui). Use Ler por foto, ou um leitor USB no campo Buscar."}};
 $("cancel").onclick=fechar;
-$("shot").onchange=async e=>{const f=e.target.files[0];if(!f)return;const u=URL.createObjectURL(f);if(leitor)leitor.reset();
+$("shot").onchange=async e=>{const f=e.target.files[0];if(!f)return;const u=URL.createObjectURL(f);sess++;
 try{const r=await new ZXing.BrowserMultiFormatReader().decodeFromImageUrl(u);achou(r.getText())}catch(x){$("cmsg").textContent="Não li o código nessa foto. Tente de novo, mais perto e sem reflexo."}
 URL.revokeObjectURL(u);e.target.value=""};
 firebase.initializeApp({apiKey:"AIzaSyBmPurxAtF_lP-Foip0Vb6ivLjXRoRc_Xo",authDomain:"validade-mercado-lider.firebaseapp.com",projectId:"validade-mercado-lider",appId:"1:20448775927:web:897dd9b87db8e683e68df2"});
@@ -63,8 +82,11 @@ auth.onAuthStateChanged(u=>{subs.forEach(f=>f());subs=[];fechar();$("login").hid
 if(!u){BASE=[];IMG={};st={ok:{},novos:[],fotos:{}};$("list").innerHTML="";return}
 eu=u.email.split("@")[0];$("quem").textContent=eu;$("adm").hidden=eu!=="admin";primeira=true;
 const todos=(c,f)=>subs.push(db.collection(c).onSnapshot(q=>{f(q.docs.map(d=>[d.id,d.data()]));draw()},erro));
+for(let k=0;k<4;k++)subs.push(db.collection("base").doc("cat"+k).onSnapshot(d=>{const x=d.data();CADS[k]=x?JSON.parse(x.cad):null},erro));
 subs.push(db.collection("base").doc("lotes").onSnapshot(d=>{const x=d.data();BASE=x?JSON.parse(x.base):[];IMG=x?JSON.parse(x.img):{};
 if(primeira&&x){primeira=false;tab=["d7","d15","d30"].find(t=>em(t).length)||"venc"}draw()},erro));
 todos("ok",l=>st.ok=Object.fromEntries(l));todos("novos",l=>st.novos=l.map(x=>x[1]));todos("fotos",l=>st.fotos=Object.fromEntries(l.map(x=>[x[1].k,x[1].v])))});
-$("imp").onchange=async e=>{try{const j=JSON.parse(await e.target.files[0].text());if(!Array.isArray(j.base))throw 0;await grava(db.collection("base").doc("lotes").set({base:JSON.stringify(j.base),img:JSON.stringify(j.img),em:new Date().toISOString(),por:eu}));alert(j.base.length+" lotes carregados.")}catch(x){alert("Arquivo inválido.")}e.target.value=""};
+$("imp").onchange=async e=>{try{const j=JSON.parse(await e.target.files[0].text());
+if(j.cad){const t=Object.entries(j.cad);if(!t.length||t.length>28000)throw 0;for(let k=0;k<4;k++)await db.collection("base").doc("cat"+k).set({cad:JSON.stringify(Object.fromEntries(t.slice(k*7000,(k+1)*7000)))});if(!j.base){alert(t.length+" produtos carregados.");e.target.value="";return}}
+if(!Array.isArray(j.base))throw 0;await grava(db.collection("base").doc("lotes").set({base:JSON.stringify(j.base),img:JSON.stringify(j.img),em:new Date().toISOString(),por:eu}));alert(j.base.length+" lotes carregados.")}catch(x){alert("Arquivo inválido.")}e.target.value=""};
 </script></html>
